@@ -1,0 +1,18 @@
+# Start:   docker compose pull && docker compose up        then open http://localhost:8501
+# (or build it yourself: docker compose up --build)
+# GPU:     docker compose -f docker-compose.yml -f docker-compose.gpu.yml up
+# Your files live in ./data on the host (inbox = inputs, outputs = results, models = DLC model).
+services:
+  pupil:
+    build:
+      context: .
+      target: ${PUPIL_TARGET:-full}
+    # Prebuilt image from GitHub (docker compose pull). `--build` builds it locally instead.
+    image: ghcr.io/odrxjade/pupil-platform:${PUPIL_TARGET:-full}
+    ports:
+      - "${PUPIL_PORT:-8501}:8501"
+    volumes:
+      - ./data:/data
+    environment:
+      - PUPIL_DATA=/data
+    restart: unless-stopped

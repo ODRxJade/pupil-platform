@@ -1,0 +1,13 @@
+[server]
+maxUploadSize = 4096
+headless = true
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+base = "light"
+primaryColor = "#257de0"
+
+[client]
+toolbarMode = "minimal"

@@ -1,0 +1,13 @@
+# your data never goes into git
+data/inbox/*
+data/outputs/*
+data/models/*
+data/platform.db
+!data/**/.gitkeep
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+.env

@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pupil-platform"
+version = "0.1.0"
+description = "Eye video + stimulus MAT file -> pupil centre, diameter, blinks, stimulus-aligned trials, statistics, Excel and plots"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy>=1.24",
+  "pandas>=2.0,<3",
+  "scipy>=1.10",
+  "matplotlib>=3.7",
+  "xlsxwriter>=3.1",
+  "openpyxl>=3.1",
+  "h5py>=3.8",
+  "tables>=3.8",
+  "pyyaml>=6",
+  "streamlit>=1.40",
+  "pyarrow>=15",
+  "plotly>=5.20",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[project.scripts]
+pupil-platform = "pupil_platform.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["pupil_platform*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["realdata: needs the original recordings (skipped when absent)"]

@@ -1,0 +1,11 @@
+# Adds the host's NVIDIA GPU (needs the NVIDIA driver + NVIDIA Container Toolkit, or Docker Desktop
+# with WSL 2 on Windows). Use together with docker-compose.yml.
+services:
+  pupil:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
