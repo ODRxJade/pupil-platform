@@ -78,7 +78,9 @@ def run_inference(video: str | Path, model_dir: str | Path, out_csv: str | Path,
         raise RuntimeError(f"Could not count frames in {video}")
     cfg, snapshot = find_model(model_dir)
     tf, used = _tensorflow(device)
-    bs = batch_size or (64 if used == "gpu" else 16)
+    # Measured on an 8 GB RTX 4060 (ResNet-101): full 1280x1024 frames run out of memory from batch 16;
+    # batch 8 fits and is the fastest setting for a 400x320 eye crop (67 fps). See docs/VALIDATION.md.
+    bs = batch_size or (8 if used == "gpu" else 16)
     t0 = time.time()
     done = 0
     for start in range(0, n, CHUNK):

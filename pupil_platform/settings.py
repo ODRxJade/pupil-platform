@@ -61,7 +61,7 @@ class AnalysisSettings:
     device: str = "auto"
     """``auto`` (GPU if TensorFlow sees one), ``gpu`` (fail if none) or ``cpu``."""
     batch_size: int = 0
-    """0 = 64 on GPU, 16 on CPU."""
+    """0 = 8 on GPU (fits 8 GB cards even at full frame), 16 on CPU."""
     crop: tuple[int, int, int, int] | None = None
     """Optional (x, y, width, height) eye crop applied before inference.
     Coordinates are always written in full-frame pixels."""
