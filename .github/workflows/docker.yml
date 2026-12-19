@@ -64,10 +64,13 @@ jobs:
           SHA=$(git rev-parse --short HEAD)
           docker tag pupil-platform:$T $IMAGE:$T
           docker tag pupil-platform:$T $IMAGE:$T-$SHA
-          docker push $IMAGE:$T
-          docker push $IMAGE:$T-$SHA
+          push() {  # show registry errors as annotations (visible without signing in)
+            if ! out=$(docker push "$1" 2>&1); then echo "$out"; echo "::error title=docker push $1::$(echo "$out" | tail -3 | tr '\n' ' ')"; return 1; fi
+          }
+          push $IMAGE:$T
+          push $IMAGE:$T-$SHA
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             V=${GITHUB_REF#refs/tags/}
             docker tag pupil-platform:$T $IMAGE:$T-$V
-            docker push $IMAGE:$T-$V
+            push $IMAGE:$T-$V
           fi
