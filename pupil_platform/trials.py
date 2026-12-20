@@ -78,6 +78,14 @@ def pupil_responses(frames: pd.DataFrame, timing: pd.DataFrame, s: AnalysisSetti
             valid_fraction=valid,
             included=bool(valid >= s.min_valid_fraction and np.isfinite(b) and np.isfinite(r)),
         ))
-    out = timing.merge(pd.DataFrame(rows), on="trial_number")
+    cols = ["trial_number", "baseline_diameter_px", "response_diameter_px", "delta_diameter_px", "pct_change_diameter",
+            "baseline_centre_x_px", "baseline_centre_y_px", "response_centre_x_px", "response_centre_y_px",
+            "centre_shift_px", "fast_candidate_events_in_stimulus", "fast_event_rate_per_min",
+            "blink_frames_in_stimulus", "valid_fraction", "included"]
+    resp = pd.DataFrame(rows, columns=cols)
+    if not len(resp):  # tracking-only session: keep the key types equal so the merge gives an empty table
+        resp["trial_number"] = resp["trial_number"].astype(timing["trial_number"].dtype)
+    out = timing.merge(resp, on="trial_number")
+    out["included"] = out["included"].astype(bool)
     out["duration_s"] = out.stim_offset - out.stim_onset
     return out

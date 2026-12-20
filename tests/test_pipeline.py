@@ -37,6 +37,26 @@ def test_end_to_end_two_eyes(tmp_path):
     assert (out / "demo_results.zip").exists()
 
 
+def test_tracking_only_session_without_stimulus(tmp_path):
+    """A recording with no stimulus file (e.g. Tiberius) still gets pupil measures, plots and the workbook."""
+    f = make_demo_session(tmp_path / "inbox" / "demo")
+    import yaml
+    cfg = yaml.safe_load((f / "session.yaml").read_text())
+    for k in [k for k in cfg if k.startswith("stimulus")]:
+        cfg.pop(k)
+    for p in f.glob("*.mat"):
+        p.unlink()
+    cfg.setdefault("settings", {})["fps_fallback"] = 30
+    (f / "session.yaml").write_text(yaml.safe_dump(cfg))
+    out = run_session(f, tmp_path / "outputs", registry=tmp_path / "platform.db")
+    man = json.loads((out / "manifest.json").read_text())
+    assert man["state"] == "succeeded"
+    s = json.loads((out / "right" / "summary.json").read_text())["summary"]
+    assert s["trials"] == 0 and s["median_diameter_mean_axes_px"] > 0
+    assert (out / "right" / "plots" / "01_overview_centre_diameter.png").exists()
+    assert (out / "right" / "demo_right_pupil.xlsx").exists()
+
+
 def test_video_probe_and_read(tmp_path):
     p = write_demo_video(tmp_path / "v.avi", np.full(12, 100.0), np.full(12, 80.0), np.full(12, 10.0))
     info = probe(p)

@@ -68,6 +68,18 @@ def _is_landmark_file(p: Path) -> bool:
         "landmark" in n or "dlc" in n or "shuffle" in n or p.suffix.lower() == ".h5")
 
 
+def _host_path(p: str) -> Path:
+    """Windows drive paths (``C:/...``) written on Windows, read under WSL/Linux, map to ``/mnt/c/...``."""
+    import os
+    import re
+    m = re.match(r"^([A-Za-z]):[\\/](.*)$", p)
+    if m and os.name != "nt":
+        wsl = Path("/mnt") / m.group(1).lower() / m.group(2).replace("\\", "/")
+        if wsl.parent.exists():
+            return wsl
+    return Path(p)
+
+
 def load_session(folder: str | Path) -> Session:
     folder = Path(folder)
     if not folder.is_dir():
@@ -80,7 +92,7 @@ def load_session(folder: str | Path) -> Session:
     def rel(p: str | None) -> Path | None:
         if not p:
             return None
-        q = Path(p)
+        q = _host_path(str(p))
         return q if q.is_absolute() else folder / q
 
     # ---- stimulus / timestamps -------------------------------------------
@@ -149,7 +161,8 @@ def validate_session(sess: Session, probe_videos: bool = True) -> dict[str, Any]
     report: dict[str, Any] = {"session": sess.name, "errors": [], "warnings": list(sess.notes), "eyes": {}}
     stim = None
     if sess.stimulus_file is None:
-        report["errors"].append("No stimulus file: add the experiment .mat (or stimulus.csv).")
+        report["warnings"].append("No stimulus file: the session will run as tracking only (no trials). "
+                                  "Add the experiment .mat (or stimulus.csv) for stimulus-aligned results.")
     elif not sess.stimulus_file.exists():
         report["errors"].append(f"Stimulus file not found: {sess.stimulus_file.name}")
     else:

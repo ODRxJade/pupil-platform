@@ -28,6 +28,19 @@ def _finite(values) -> np.ndarray:
     return values[np.isfinite(values)]
 
 
+TRIAL_SUMMARY_COLUMNS = [
+    "stimulus_id", "trial_number", "source_start_frame", "source_end_frame", "expected_frames", "video_frames",
+    "video_fps", "valid_velocity_samples", "mean_velocity_px_s", "median_velocity_px_s", "std_velocity_px_s",
+    "maximum_velocity_px_s", "local_gaussian_mean_px_s", "local_gaussian_std_px_s", "local_threshold_px_s",
+    "global_threshold_px_s", "global_fast_samples", "global_fast_events", "local_fast_samples", "local_fast_events",
+    "global_fast_sample_percentage"]
+STIMULUS_SUMMARY_COLUMNS = [
+    "stimulus_id", "number_of_trials", "pooled_valid_samples", "pooled_gaussian_mean_px_s", "pooled_gaussian_std_px_s",
+    "pooled_local_threshold_px_s", "mean_of_trial_means_px_s", "between_trial_sd_px_s",
+    "mean_global_fast_sample_percentage"]
+"""Columns of the (empty) tables returned for a recording without stimulus trials (tracking-only session)."""
+
+
 def analyse_trials(
     frame_data: pd.DataFrame,
     timing: pd.DataFrame,
@@ -137,7 +150,9 @@ def analyse_trials(
         )
 
     if not trial_rows:
-        raise ValueError("No stimulus trials could be analysed.")
+        if len(timing):  # trials were given but none could be cut out of the recording
+            raise ValueError("No stimulus trials could be analysed.")
+        return frame_tables, pd.DataFrame(columns=TRIAL_SUMMARY_COLUMNS), pd.DataFrame(columns=STIMULUS_SUMMARY_COLUMNS)
     return frame_tables, pd.DataFrame(trial_rows), pd.DataFrame(stimulus_rows)
 
 

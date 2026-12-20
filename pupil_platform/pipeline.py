@@ -81,8 +81,12 @@ def load_stimulus(sess: Session) -> StimulusInfo:
     Default MAT layout goes through the backbone's ``MatlabPackedMetadata`` (verified on
     Caligula); custom field paths, v7.3 files and CSV tables use ``io_matlab``.
     """
-    if sess.stimulus_file is None:
-        raise ValueError("No stimulus file in the session")
+    if sess.stimulus_file is None:  # tracking only: pupil/eyelid/face measures, no trial alignment
+        t = read_timestamps_csv(sess.timestamps_file) if sess.timestamps_file and sess.timestamps_file.exists() else None
+        empty = pd.DataFrame({"trial_number": pd.Series(dtype=int), "stimulus_id": pd.Series(dtype=str),
+                              "stim_onset": pd.Series(dtype=float), "stim_offset": pd.Series(dtype=float)})
+        return StimulusInfo(eye_times=t, trials=empty, source="none (tracking only)",
+                            warnings=["No stimulus file: tracking only (no trials, trial statistics or trial plots)."])
     info = None
     if sess.stimulus_file.suffix.lower() == ".mat" and not sess.matlab_fields:
         try:
@@ -211,7 +215,7 @@ def analyse_eye(sess: Session, eye: str, stim: StimulusInfo, s: AnalysisSettings
     # ---- 4. trials ------------------------------------------------------------
     status.update(f"{eye} eye: pupil responses per trial", p_mid + (p1 - p_mid) * 0.3)
     timing = res.timing.copy()
-    bad = timing["flags"].str.contains("outside_recording", na=False)
+    bad = timing["flags"].astype(str).str.contains("outside_recording", na=False)
     if bad.any():
         warnings.append(f"{int(bad.sum())} trials fall outside the recording and were dropped.")
         timing = timing[~bad].reset_index(drop=True)
@@ -280,13 +284,13 @@ def analyse_eye(sess: Session, eye: str, stim: StimulusInfo, s: AnalysisSettings
         elif not facemap_available():
             warnings.append("Facemap stage skipped: Facemap is not installed in this environment.")
         else:
-            status.update(f"{eye} eye: Facemap motion SVD" + (" + keypoints" if fs.keypoints else ""),
-                          p_mid + (p1 - p_mid) * 0.45)
+            status.update(f"{eye} eye: Facemap motion SVD", p_mid + (p1 - p_mid) * 0.45)
             try:
                 face_res = analyse_face(out / "preview.mp4", video_size[0] if video_size else 0, out / "face", fs,
-                                        len(frames))
+                                        len(frames), log=lambda m: status.update(f"{eye} eye: {m}"))
                 warnings += face_res["summary"]["notes"]
-                provenance["face"] = f"Facemap {_facemap_version()} motion SVD" + (" + keypoints" if fs.keypoints else "")
+                provenance["face"] = (f"Facemap {_facemap_version()} motion SVD"
+                                      + (" + keypoints" if face_res["summary"]["keypoints_done"] else ""))
                 face_df = face_res["features"]
             except Exception as e:  # noqa: BLE001
                 warnings.append(f"Facemap stage failed: {e}")
@@ -294,10 +298,11 @@ def analyse_eye(sess: Session, eye: str, stim: StimulusInfo, s: AnalysisSettings
     status.update(f"{eye} eye: plots", p_mid + (p1 - p_mid) * 0.5)
     pdir = out / "plots"
     plots.overview(frames, trials, eye, pdir / "01_overview_centre_diameter.png", threshold["threshold"])
-    plots.raster_heatmap(mat, rel, trials, eye, pdir / "02_raster_diameter.png", s.baseline_s)
-    plots.psth(mat, rel, trials, eye, pdir / "03_psth_by_stimulus.png")
-    plots.event_raster(frames, trials, rel, eye, pdir / "04_raster_fast_movements_blinks.png")
-    plots.stats_summary(trials, st["per_stimulus"], eye, pdir / "05_stats_response_by_stimulus.png")
+    if len(trials):  # trial plots need stimulus trials; a tracking-only session has none
+        plots.raster_heatmap(mat, rel, trials, eye, pdir / "02_raster_diameter.png", s.baseline_s)
+        plots.psth(mat, rel, trials, eye, pdir / "03_psth_by_stimulus.png")
+        plots.event_raster(frames, trials, rel, eye, pdir / "04_raster_fast_movements_blinks.png")
+        plots.stats_summary(trials, st["per_stimulus"], eye, pdir / "05_stats_response_by_stimulus.png")
     plots.speed_histogram(frames, threshold, eye, pdir / "06_speed_threshold.png")
     plots.dlc_qc(lm, s.pcutoff, eye, pdir)
 

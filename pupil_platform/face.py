@@ -68,6 +68,11 @@ class FaceSettings:
     they land on the headplate or floor). Eye corners, nose and whiskers I-III are usable."""
     keypoints_box: list[int] | None = None
     """Face box (x, y, w, h, original pixels) for the keypoint network; default = whole frame."""
+    keypoints_batch: int = 8
+    """Frames per keypoint-network batch (Facemap's library default is 1, which is slow)."""
+    proc_components: int = 100
+    """Motion-SVD components kept in Facemap's _proc.npy (it computes 500; at 500 the file grows by
+    ~4 kB per frame per region, about 2.5 GB for a 300k-frame session). 0 keeps all."""
 
     @classmethod
     def from_dict(cls, d: dict[str, Any] | None) -> "FaceSettings":
@@ -116,6 +121,10 @@ def run_motion_svd(preview: Path, out_dir: Path, fs: FaceSettings, scale: float)
                            savepath=str(out_dir))
     res = np.load(savename, allow_pickle=True).item()
     k = int(fs.svd_components)
+    keep = int(fs.proc_components)
+    if keep > 0:
+        _trim_proc(res, max(keep, k))
+        np.save(savename, res)
     cols: dict[str, np.ndarray] = {}
     names = ["frame"] + [r.name for r in fs.rois] if fs.rois else ["frame"]
     # Facemap index 0 = full frame (empty when fullSVD is off), 1.. = ROIs in order.
@@ -131,6 +140,17 @@ def run_motion_svd(preview: Path, out_dir: Path, fs: FaceSettings, scale: float)
     n = max((len(c) for c in cols.values()), default=0)
     df = pd.DataFrame({"frame": np.arange(n)} | {c: _pad(v, n) for c, v in cols.items()})
     return df, Path(savename)
+
+
+def _trim_proc(res: dict, keep: int) -> None:
+    """Keep the first ``keep`` motion-SVD components in a Facemap proc dict (in place)."""
+    for key in ("motSVD", "motMask"):
+        res[key] = [v[:, :keep] if isinstance(v, np.ndarray) and v.ndim == 2 and v.shape[1] > keep else v
+                    for v in res.get(key) or []]
+    res["motMask_reshape"] = [v[..., :keep] if isinstance(v, np.ndarray) and v.ndim == 3 and v.shape[-1] > keep else v
+                              for v in res.get("motMask_reshape") or []]
+    if isinstance(res.get("motSv"), np.ndarray):
+        res["motSv"] = res["motSv"][:keep]
 
 
 def run_keypoints(preview: Path, out_dir: Path, fs: FaceSettings, scale: float) -> pd.DataFrame:
@@ -154,8 +174,12 @@ def run_keypoints(preview: Path, out_dir: Path, fs: FaceSettings, scale: float) 
     p = fm_pose.Pose(filenames=[[str(preview)]], bbox=bbox, bbox_set=True,
                      resize=True, add_padding=(bbox[0][1] - bbox[0][0]) != (bbox[0][3] - bbox[0][2]), model_name=None)
     p.device = torch.device(dev)
+    p.batch_size = max(1, int(fs.keypoints_batch))
     p.pose_prediction_setup()
-    pred = p.predict_landmarks(0).cpu().numpy()  # (frames, bodyparts, 3) = x, y, likelihood
+    pred = p.predict_landmarks(0)
+    if isinstance(pred, tuple):  # Facemap 1.0.8 returns (predictions, metadata)
+        pred = pred[0]
+    pred = pred.cpu().numpy() if hasattr(pred, "cpu") else np.asarray(pred)  # (frames, bodyparts, 3): x, y, likelihood
     out = {"frame": np.arange(pred.shape[0])}
     drop = {d.lower() for d in fs.keypoints_exclude}
     for j, bp in enumerate(p.bodyparts):
@@ -173,7 +197,8 @@ def _pad(v: np.ndarray, n: int) -> np.ndarray:
     return v if len(v) == n else np.concatenate([v, np.full(n - len(v), np.nan)])
 
 
-def analyse_face(preview: Path, original_width: int, out_dir: Path, fs: FaceSettings, n_frames: int) -> dict[str, Any]:
+def analyse_face(preview: Path, original_width: int, out_dir: Path, fs: FaceSettings, n_frames: int,
+                 log=None) -> dict[str, Any]:
     """Run the configured Facemap steps; write face_features.csv.gz and face_summary.json."""
     out_dir.mkdir(parents=True, exist_ok=True)
     pinfo = probe(preview)
@@ -181,9 +206,13 @@ def analyse_face(preview: Path, original_width: int, out_dir: Path, fs: FaceSett
     parts, notes = [], []
     svd, proc_path = run_motion_svd(preview, out_dir, fs, scale)
     parts.append(svd)
+    keypoints_done = False
     if fs.keypoints:
+        if log:
+            log("Facemap keypoints")
         try:
             parts.append(run_keypoints(preview, out_dir, fs, scale))
+            keypoints_done = True
         except Exception as e:  # keypoints are optional; motion SVD still counts
             notes.append(f"Facemap keypoints skipped: {e}")
     df = parts[0]
@@ -193,7 +222,7 @@ def analyse_face(preview: Path, original_width: int, out_dir: Path, fs: FaceSett
     if len(svd) != n_frames:
         notes.append(f"Facemap read {len(svd)} frames, the pupil analysis has {n_frames}; rows were aligned by frame index.")
     df.to_csv(out_dir / "face_features.csv.gz", index=False)
-    summary = dict(settings=fs.to_dict(), preview_scale=scale, proc_file=proc_path.name, columns=list(df.columns),
+    summary = dict(settings=fs.to_dict(), keypoints_done=keypoints_done, preview_scale=scale, proc_file=proc_path.name, columns=list(df.columns),
                    frames=n_frames, notes=notes)
     (out_dir / "face_summary.json").write_text(json.dumps(summary, indent=1, default=str))
     return dict(features=df, summary=summary)
