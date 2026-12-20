@@ -136,6 +136,11 @@ def analyse_eye(sess: Session, eye: str, stim: StimulusInfo, s: AnalysisSettings
         if lm_path.exists():
             status.update(f"{eye} eye: reusing landmarks from an earlier run", p0)
             provenance["landmarks"] = "DeepLabCut, earlier run of this session (landmarks.csv reused)"
+            # Keep the crop of that run, so landmarks outside it (e.g. the nose) are not counted as low confidence.
+            if (out / "inference.json").exists():
+                provenance["inference"] = json.loads((out / "inference.json").read_text())
+            elif ei.crop or s.crop:
+                provenance["crop"] = dict(crop=list(ei.crop or s.crop), source="session.yaml" if ei.crop else "settings")
         else:
             from .inference import run_inference
             if models_dir is None:
@@ -164,6 +169,7 @@ def analyse_eye(sess: Session, eye: str, stim: StimulusInfo, s: AnalysisSettings
                                  crop=crop, progress=prog)
             provenance["landmarks"] = "DeepLabCut inference in this platform (backbone pd_pose_job)"
             provenance["inference"] = info
+            (out / "inference.json").write_text(json.dumps(info, indent=1, default=_json_default))
             video_frames = info["frames"]
         lm = read_landmarks(lm_path)
     else:
