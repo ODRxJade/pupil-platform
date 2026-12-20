@@ -7,7 +7,7 @@ name: docker
 
 on:
   push:
-    branches: [main]
+    branches: ["**"]   # every branch is built and tested; only main and v* tags are published
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -54,11 +54,11 @@ jobs:
           docker rm -f dash
 
       - name: Log in to GitHub Container Registry
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
       - name: Push
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         run: |
           T=${{ matrix.target }}
           SHA=$(git rev-parse --short HEAD)
