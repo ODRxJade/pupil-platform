@@ -45,6 +45,16 @@ To try it before using your own data: `docker compose run --rm pupil pupil-platf
 
 You can also skip DeepLabCut by adding the landmark CSV instead of the video, for example `Claudius_left_landmarks.csv`.
 
+## Long runs: keep the computer awake
+
+DeepLabCut on a whole recording takes 20–30 min with a GPU and an eye crop, and hours without. If the computer sleeps, the run pauses, and it continues where it stopped when the computer wakes up. While a run is going:
+
+- **Windows:** Settings → System → Power & battery → Screen and sleep → "When plugged in, put my device to sleep after: Never". Keep it plugged in.
+- **macOS:** System Settings → Battery/Energy → "Prevent automatic sleeping when the display is off", or run `caffeinate -i` in a Terminal while it works.
+- **Linux:** `systemd-inhibit --what=sleep docker compose up`.
+
+The platform finds the eye by itself (an automatic crop, about 9 times faster than full frames). The crop it chose is shown under **3 · Results**. If it picked the wrong place, type the crop `x,y,w,h` for that eye in **1 · Intake**.
+
 ## Something went wrong?
 
 - The **Analysis** tab shows the error and the end of the log. The full log is at `data/outputs/<session>/run.log`.
