@@ -31,8 +31,10 @@ face:
     - {name: snout, x: 120, y: 300, w: 200, h: 260}
 ```
 
-These boxes were measured on Claudius 2026-10-19 (1280x1024). Check them on frame 0 in the
-Intake tab for other animals or rigs.
+These boxes were measured on Claudius 2026-10-19 (1280x1024). On Caligula 2026-08-26 the face sits
+about 50 px lower (whisker pad ~330,380,270,190; snout ~150,360,190,250), and the floor mesh starts
+near y=650, so `keypoints_box: [0, 0, 1100, 650]` fits both. Check the boxes on frame 0 in the
+Intake tab for every animal: they move with head-plate position.
 
 ### Tested on Claudius (60 s, Facemap 1.0.8, CPU)
 
