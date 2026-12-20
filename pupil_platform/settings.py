@@ -65,6 +65,8 @@ class AnalysisSettings:
     crop: tuple[int, int, int, int] | None = None
     """Optional (x, y, width, height) eye crop applied before inference.
     Coordinates are always written in full-frame pixels."""
+    auto_crop: bool = True
+    """When no crop is set for an eye, find the eye with a short full-frame probe and crop to it."""
 
     extra: dict[str, Any] = field(default_factory=dict)
 

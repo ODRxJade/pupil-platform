@@ -99,3 +99,18 @@ def run_inference(video: str | Path, model_dir: str | Path, out_csv: str | Path,
     return dict(device=used, batch_size=bs, model_cfg=str(cfg), snapshot=str(snapshot), frames=n,
                 seconds=round(time.time() - t0, 1), tensorflow=tf.__version__, crop=crop,
                 code="backbone/pd_pose_job.py (from run_dlc_tf_mj2.py)")
+
+def choose_crop(video: str | Path, model_dir: str | Path, device: str = "auto", info: VideoInfo | None = None,
+                size: tuple[int, int] = (400, 320)) -> dict:
+    """Probe the video at full frame and pick an eye crop (see ``autocrop``)."""
+    from .autocrop import crop_from_probe, probe_landmarks
+
+    info = info or probe(video)
+    cfg, snapshot = find_model(model_dir)
+    _tensorflow(device)
+    t0 = time.time()
+    lm = probe_landmarks(video, cfg, snapshot, info.width, info.height, info.frame_count, info.container_fps or 1.0)
+    out = crop_from_probe(lm, info.width, info.height, size=size)
+    out["probe_seconds"] = round(time.time() - t0, 1)
+    out["frame_size"] = (info.width, info.height)
+    return out

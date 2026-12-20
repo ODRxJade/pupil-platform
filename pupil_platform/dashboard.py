@@ -182,7 +182,7 @@ with tabs[0]:
                                               index=files.index(ei.video.name) if ei and ei.video and ei.video.name in files else 0)
                             ll2 = st.selectbox(f"{eye} landmarks", files, key=f"{eye}_l",
                                                index=files.index(ei.landmarks.name) if ei and ei.landmarks and ei.landmarks.name in files else 0)
-                            crop = st.text_input(f"{eye} crop x,y,w,h (optional)", key=f"{eye}_c",
+                            crop = st.text_input(f"{eye} crop x,y,w,h (optional; empty = automatic)", key=f"{eye}_c",
                                                  value=",".join(map(str, ei.crop)) if ei and ei.crop else "")
                             if vv or ll2:
                                 e = {}
@@ -230,6 +230,8 @@ with tabs[1]:
             gap = c[1].number_input("Max gap to interpolate (frames)", 0, 30, DEFAULTS.max_interpolation_gap)
             minvalid = c[2].number_input("Min valid fraction per trial", 0.0, 1.0, DEFAULTS.min_valid_fraction, 0.05)
             fps = c[3].number_input("Fallback fps (only if no timestamps)", 0.0, 1000.0, 0.0)
+            autocrop = st.checkbox("Automatic eye crop when no crop is set (about 9x faster DeepLabCut)",
+                                   value=DEFAULTS.auto_crop)
             go = st.form_submit_button("Run analysis", type="primary")
         cur = status_of(sel)
         if go:
@@ -241,7 +243,8 @@ with tabs[1]:
             else:
                 overrides = dict(device=device, pcutoff=pcut, diameter_method=dmeth, baseline_s=base, post_s=post,
                                  response_start_s=rstart, response_end_s=rend or None, threshold_sd=k,
-                                 max_interpolation_gap=int(gap), min_valid_fraction=minvalid, fps_fallback=fps or None)
+                                 max_interpolation_gap=int(gap), min_valid_fraction=minvalid, fps_fallback=fps or None,
+                                 auto_crop=autocrop)
                 out = P["outputs"] / sel
                 out.mkdir(parents=True, exist_ok=True)
                 (out / "status.json").write_text(json.dumps({"state": "running", "step": "Starting", "progress": 0}))
@@ -302,6 +305,11 @@ with tabs[2]:
         c[5].metric("Trials used", f"{s['trials_included']}/{s['trials']}")
         st.caption(f"Time base: {q['dt_source']} · centre missing {q['originally_missing']} frames, "
                    f"{q['interpolated']} interpolated · landmarks: {summ['provenance'].get('landmarks')}")
+        cr = summ["provenance"].get("crop")
+        if cr:
+            where = ",".join(map(str, cr["crop"])) if cr.get("crop") else "full frame"
+            why = f": {cr['reason']}" if cr.get("reason") else ""
+            st.caption(f"Eye crop: {where} ({cr.get('source')}{why})")
         for w in summ.get("warnings", []):
             st.warning(w)
         c = st.columns(3)

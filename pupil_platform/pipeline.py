@@ -28,6 +28,7 @@ from .backbone.science.pipeline import run_offline_analysis
 from .io_landmarks import read_landmarks
 from .io_matlab import StimulusInfo, read_matlab, read_stimulus_csv, read_timestamps_csv
 from .pupil import blink_episodes, lab_measures
+from .autocrop import low_confidence_frames
 from .session import Session, load_session
 from .settings import AnalysisSettings
 from .stats import between_eyes, per_eye_stats
@@ -139,9 +140,22 @@ def analyse_eye(sess: Session, eye: str, stim: StimulusInfo, s: AnalysisSettings
                 status.update(progress=p0 + span * i / n,
                               step_detail=f"frame {i:,}/{n:,}" + (f" ({fps:.1f} fps)" if fps else ""))
 
-            status.update(f"{eye} eye: DeepLabCut on {ei.video.name} (compute: {s.device})", p0)
+            crop = ei.crop or s.crop
+            if crop:
+                provenance["crop"] = dict(crop=list(crop), source="session.yaml" if ei.crop else "settings")
+            elif s.auto_crop:
+                from .inference import choose_crop
+                status.update(f"{eye} eye: finding the eye for an automatic crop", p0)
+                ac = choose_crop(ei.video, models_dir, device=s.device)
+                crop = ac["crop"]
+                provenance["crop"] = dict(ac, crop=list(crop) if crop else None, source="automatic")
+                if crop is None:
+                    warnings.append(f"Automatic eye crop not used: {ac['reason']}. Set a crop for this eye to "
+                                    f"speed DeepLabCut up.")
+            status.update(f"{eye} eye: DeepLabCut on {ei.video.name} (compute: {s.device}"
+                          f"{', crop ' + ','.join(map(str, crop)) if crop else ', full frame'})", p0)
             info = run_inference(ei.video, models_dir, lm_path, device=s.device, batch_size=s.batch_size,
-                                 crop=ei.crop or s.crop, progress=prog)
+                                 crop=crop, progress=prog)
             provenance["landmarks"] = "DeepLabCut inference in this platform (backbone pd_pose_job)"
             provenance["inference"] = info
             video_frames = info["frames"]
@@ -217,6 +231,14 @@ def analyse_eye(sess: Session, eye: str, stim: StimulusInfo, s: AnalysisSettings
 
     threshold = res.threshold
     quality = dict(res.quality)
+    used_crop = (provenance.get("inference") or {}).get("crop") or (provenance.get("crop") or {}).get("crop")
+    lc = low_confidence_frames(lm, s.pcutoff, tuple(used_crop) if used_crop else None)
+    quality["frames_with_low_confidence_points"] = lc["frames"]
+    quality["low_confidence_landmarks_counted"] = ",".join(lc["landmarks_counted"])
+    if lc["landmarks_ignored"]:
+        quality["low_confidence_landmarks_ignored"] = ",".join(lc["landmarks_ignored"])
+    if "any_low_confidence" in frames.columns and len(lc["per_frame"]) == len(frames):
+        frames["any_low_confidence"] = lc["per_frame"]
     quality.update(dt_s=dt_s, blink_lab_frames=int(frames.blink_lab.sum()),
                    blink_lab_episodes=int((events.kind == "blink_pupil_likelihood").sum()),
                    blink_eyelid_episodes=int((events.kind == "blink").sum()),
