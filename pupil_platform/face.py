@@ -25,7 +25,12 @@ Regions come from ``session.yaml``::
         - {name: whisker_pad, x: 100, y: 300, w: 200, h: 150}
         - {name: snout, x: 0, y: 400, w: 150, h: 150}
 
-With no ``rois``, the whole frame is used (``fullSVD``).
+With no ``rois``, the whole frame is used (``fullSVD``) at preview size (960 px wide by default).
+On the full 1280x1024 Claudius frame Facemap ran out of memory (8 GB machine); the preview
+size with ``sbin: 4`` used about 2 GB.
+
+Boxes measured on Claudius 2026-10-19 (1280x1024, Schroeder rig) from Facemap keypoints:
+face 0,0,1100,800; whisker pad 330,330,250,200; snout 120,300,200,260.
 """
 
 from __future__ import annotations
@@ -58,11 +63,18 @@ class FaceSettings:
     sbin: int = 4
     rois: list[FaceROI] = field(default_factory=list)
     device: str = "auto"
+    keypoints_exclude: list[str] = field(default_factory=lambda: ["mouth", "lowerlip", "paw", "nosebridge"])
+    """Facemap points to drop. Defaults: not visible in the lab's side-view eye camera (checked on Claudius:
+    they land on the headplate or floor). Eye corners, nose and whiskers I-III are usable."""
+    keypoints_box: list[int] | None = None
+    """Face box (x, y, w, h, original pixels) for the keypoint network; default = whole frame."""
 
     @classmethod
     def from_dict(cls, d: dict[str, Any] | None) -> "FaceSettings":
         d = dict(d or {})
         rois = [FaceROI(**{k: (str(v) if k == "name" else int(v)) for k, v in r.items()}) for r in d.pop("rois", []) or []]
+        if d.get("keypoints_box") is not None:
+            d["keypoints_box"] = [int(v) for v in d["keypoints_box"]]
         known = {k: v for k, v in d.items() if k in cls.__dataclass_fields__}
         return cls(rois=rois, **known)
 
@@ -131,12 +143,24 @@ def run_keypoints(preview: Path, out_dir: Path, fs: FaceSettings, scale: float) 
         dev = "cuda" if torch.cuda.is_available() else "cpu"
     elif dev == "gpu":
         dev = "cuda"
-    p = fm_pose.Pose(filenames=[[str(preview)]], model_name=None)
+    info = probe(preview)
+    if fs.keypoints_box:
+        x, y, w, h = (int(round(v * scale)) for v in fs.keypoints_box)
+        bbox = [[max(0, y), min(info.height, y + h), max(0, x), min(info.width, x + w)]]
+    else:
+        bbox = [[0, info.height, 0, info.width]]
+    # Always pass a new bbox list with bbox_set=True: Pose's default bbox=[] is a shared mutable list,
+    # so a second Pose in the same process would otherwise reuse the previous video's box (Facemap 1.0.8).
+    p = fm_pose.Pose(filenames=[[str(preview)]], bbox=bbox, bbox_set=True,
+                     resize=True, add_padding=(bbox[0][1] - bbox[0][0]) != (bbox[0][3] - bbox[0][2]), model_name=None)
     p.device = torch.device(dev)
     p.pose_prediction_setup()
     pred = p.predict_landmarks(0).cpu().numpy()  # (frames, bodyparts, 3) = x, y, likelihood
     out = {"frame": np.arange(pred.shape[0])}
+    drop = {d.lower() for d in fs.keypoints_exclude}
     for j, bp in enumerate(p.bodyparts):
+        if bp.split("(")[0].strip().lower() in drop or bp.lower() in drop:
+            continue
         b = bp.replace("(", "_").replace(")", "").replace(" ", "_")
         out[f"kp_{b}_x"] = pred[:, j, 0] / scale
         out[f"kp_{b}_y"] = pred[:, j, 1] / scale

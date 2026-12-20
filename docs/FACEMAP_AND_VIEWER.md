@@ -25,9 +25,30 @@ face:
   keypoints: false      # Facemap face keypoints; check them in the Viewer first
   svd_components: 10
   sbin: 4
+  keypoints_box: [0, 0, 1100, 800]   # face area for the keypoint network
   rois:                 # original video pixels; empty = whole frame
-    - {name: whisker_pad, x: 100, y: 300, w: 200, h: 150}
+    - {name: whisker_pad, x: 330, y: 330, w: 250, h: 200}
+    - {name: snout, x: 120, y: 300, w: 200, h: 260}
 ```
+
+These boxes were measured on Claudius 2026-10-19 (1280x1024). Check them on frame 0 in the
+Intake tab for other animals or rigs.
+
+### Tested on Claudius (60 s, Facemap 1.0.8, CPU)
+
+* Usable keypoints (mean likelihood): eye corners 0.60–0.83, nose tip 0.75–0.85, nose
+  bottom/top 0.57–0.71, whiskers I–III 0.55–0.67. Nose(r) is jittery. Likelihoods cluster at
+  0.5–0.85, so treat 0.6 as a soft guide for these points, not a hard cutoff.
+* Not visible in this camera view, dropped by default (`keypoints_exclude`): mouth, lower lip,
+  paw, nose bridge.
+* No pupil centre: Facemap's eye points are the eyelid corners. Pupil centre and diameter
+  stay with DeepLabCut.
+* Motion SVD: full 1280x1024 frame ran out of memory on an 8 GB machine; the face at half size
+  with `sbin: 4` took 22 s for 1,800 frames and ~2 GB.
+* Keypoints: ~3 fps on CPU. The image's PyTorch is CPU-only (a CUDA PyTorch conflicts with
+  TensorFlow's CUDA libraries), so keypoints on long sessions are slow; motion SVD is not affected.
+* Facemap 1.0.8 bug worked around here: `Pose(bbox=[])` shares its default list between
+  instances, so a second video reused the first one's box. The platform always passes a fresh box.
 
 Per eye, in `outputs/<session>/<eye>/`:
 
