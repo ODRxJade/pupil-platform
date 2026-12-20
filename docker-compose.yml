@@ -11,8 +11,10 @@ services:
     image: ghcr.io/odrxjade/pupil-platform:${PUPIL_TARGET:-full}
     ports:
       - "${PUPIL_PORT:-8501}:8501"
+      - "${PUPIL_VIEWER_PORT:-8502}:8502"   # synced video viewer (embedded in the dashboard's Viewer tab)
     volumes:
       - ./data:/data
     environment:
       - PUPIL_DATA=/data
+      - PUPIL_VIEWER_PORT=8502
     restart: unless-stopped

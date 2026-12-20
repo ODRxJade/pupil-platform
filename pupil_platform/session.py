@@ -49,6 +49,8 @@ class Session:
     settings: dict[str, Any] = field(default_factory=dict)
     timestamps_file: Path | None = None
     notes: list[str] = field(default_factory=list)
+    face: dict[str, Any] = field(default_factory=dict)
+    """Facemap stage settings (``face:`` in session.yaml), see ``pupil_platform.face``."""
 
 
 def _eye_tag(name: str) -> str | None:
@@ -128,7 +130,8 @@ def load_session(folder: str | Path) -> Session:
     return Session(name=cfg.get("name") or folder.name, folder=folder, stimulus_file=stim, eyes=eyes, meta=meta,
                    matlab_fields=cfg.get("matlab_fields") or {},
                    stimulus_labels={str(k): str(v) for k, v in (cfg.get("stimulus_labels") or {}).items()},
-                   settings=cfg.get("settings") or {}, timestamps_file=ts, notes=notes)
+                   settings=cfg.get("settings") or {}, timestamps_file=ts, notes=notes,
+                   face=cfg.get("face") or {})
 
 
 def write_session_yaml(folder: str | Path, data: dict[str, Any]) -> Path:

@@ -31,6 +31,11 @@ class AnalysisSettings:
 
     median_filter_frames: int = 5
 
+    # --- video preview (viewer + Facemap) ---------------------------------
+    make_preview: bool = True
+    """Write a browser-playable H.264 copy of each eye video (frame i = original frame i)."""
+    preview_max_width: int = 960
+
     # --- kinematics of the pupil centre ----------------------------------
     max_interpolation_gap: int = 2
     sg_window: int = 5

@@ -6,6 +6,8 @@
     list                        list analysed sessions
     reindex                     rebuild the session registry from the output folders
     dashboard                   start the web dashboard
+    viewer                      synced video + traces viewer only (port 8502)
+    build-viewer [session]      add the viewer to sessions analysed before it existed
     get-model [--list]          download the Schroeder Lab DeepLabCut model into data/models
 
 <session> is a folder name inside the inbox (data/inbox) or a path.
@@ -72,6 +74,10 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("reindex")
     d = sub.add_parser("dashboard")
     d.add_argument("--port", default="8501")
+    vw = sub.add_parser("viewer", help="serve the synced video viewer on its own (the dashboard starts it too)")
+    vw.add_argument("--port", type=int, default=None)
+    bv = sub.add_parser("build-viewer", help="(re)write viewer data and the video preview for analysed sessions")
+    bv.add_argument("session", nargs="?", help="session name (default: all analysed sessions)")
     gm = sub.add_parser("get-model", help="download the Schroeder Lab DeepLabCut model (CC BY 4.0)")
     gm.add_argument("--list", action="store_true", help="only list the files, download nothing")
     a = ap.parse_args(argv)
@@ -117,6 +123,19 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "reindex":
         from .store import reindex
         print(f"indexed {reindex(P['db'], P['outputs'])} sessions")
+        return 0
+
+    if a.cmd == "viewer":
+        from .viewer_server import serve, viewer_port
+        port = a.port or viewer_port()
+        print(f"Viewer on http://localhost:{port}/  (outputs: {P['outputs']})")
+        serve(P["outputs"], port)
+        return 0
+
+    if a.cmd == "build-viewer":
+        from .viewer_tools import rebuild
+        for line in rebuild(P["inbox"], P["outputs"], a.session):
+            print(line)
         return 0
 
     if a.cmd == "get-model":

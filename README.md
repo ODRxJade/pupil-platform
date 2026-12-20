@@ -63,6 +63,10 @@ docker compose run --rm pupil pupil-platform demo
 
 This writes a **SYNTHETIC** two-eye session to `data/inbox/DEMO_synthetic`. Run it from the dashboard's *Analysis* tab.
 
+## Viewer and Facemap
+
+The **Viewer** tab plays each eye video with the DeepLabCut points and pupil circle drawn on it, above scrolling traces (diameter, centre, speed, face motion) locked to the frame, with stimuli and blinks shaded. [Facemap](https://github.com/MouseLand/facemap) runs as an optional stage for face motion SVD (whisker pad, snout, mouth) and face keypoints, on the same frame clock. See [docs/FACEMAP_AND_VIEWER.md](docs/FACEMAP_AND_VIEWER.md).
+
 ## Your files
 
 ```

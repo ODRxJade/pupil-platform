@@ -74,7 +74,7 @@ def _write(writer, df: pd.DataFrame, sheet: str, widths: int = 14) -> None:
 def eye_workbook(path: Path, session: str, eye: str, frames: pd.DataFrame, landmarks: pd.DataFrame,
                  trials: pd.DataFrame, trial_eye_movements: pd.DataFrame, stimulus_eye_movements: pd.DataFrame,
                  stats: dict[str, pd.DataFrame], events: pd.DataFrame,
-                 quality: dict[str, Any], settings: dict[str, Any]) -> Path:
+                 quality: dict[str, Any], settings: dict[str, Any], face: pd.DataFrame | None = None) -> Path:
     cols = [c for c, _ in FRAME_COLUMNS if c in frames.columns]
     readme = pd.DataFrame(
         [("Session", session), ("Eye", eye), ("Units", "pixels (full video frame, origin top-left), seconds"),
@@ -88,7 +88,10 @@ def eye_workbook(path: Path, session: str, eye: str, frames: pd.DataFrame, landm
          ("Sheet: tests", "Whole-session tests"),
          ("Sheet: events", "Fast-movement candidates, eyelid blinks and tracking loss (backbone) + lab-rule blinks"),
          ("Sheet: quality", "Data-quality counts and the time base used"),
-         ("Sheet: settings", "Every analysis setting used for this run")],
+         ("Sheet: settings", "Every analysis setting used for this run")] +
+        ([("Sheet: face", "Facemap: motion energy (motion_<region>) and top motion-SVD components "
+                          "(motsvd_<region>_<k>) per frame; kp_* = Facemap face keypoints (original pixels)")]
+         if face is not None else []),
         columns=["item", "description"])
     with pd.ExcelWriter(path, engine="xlsxwriter") as w:
         _write(w, readme, "README", 60)
@@ -102,6 +105,11 @@ def eye_workbook(path: Path, session: str, eye: str, frames: pd.DataFrame, landm
         _write(w, events, "events")
         _write(w, pd.DataFrame(sorted(quality.items()), columns=["measure", "value"]).astype(str), "quality", 40)
         _write(w, pd.DataFrame(sorted(settings.items()), columns=["setting", "value"]).astype(str), "settings", 30)
+        if face is not None:
+            f = face.copy()
+            if "t_s" in frames and len(frames) == len(f):
+                f.insert(1, "t_s", frames["t_s"].to_numpy())
+            _write(w, f, "face")
     return path
 
 

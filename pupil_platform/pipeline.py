@@ -26,6 +26,8 @@ from .backbone.science.kinematics import KinematicsSettings
 from .backbone.science.pipeline import AnalysisSettings as BackboneSettings
 from .backbone.science.pipeline import run_offline_analysis
 from .io_landmarks import read_landmarks
+from . import viewer_data
+from .face import FaceSettings, analyse_face, facemap_available
 from .io_matlab import StimulusInfo, read_matlab, read_stimulus_csv, read_timestamps_csv
 from .pupil import blink_episodes, lab_measures
 from .autocrop import low_confidence_frames
@@ -257,7 +259,38 @@ def analyse_eye(sess: Session, eye: str, stim: StimulusInfo, s: AnalysisSettings
         mean_pct_change_all_trials=float(trials.loc[trials.included, "pct_change_diameter"].mean())
         if trials.included.any() else None)
 
-    # ---- 5. outputs ------------------------------------------------------------
+    # ---- 5. video preview, Facemap stage, viewer data ----------------------------
+    video_size, scale, fps = None, 1.0, None
+    if ei.video and s.make_preview:
+        try:
+            from .preview import make_preview
+            from .video import probe
+            vinfo = probe(ei.video)
+            video_size, fps = (vinfo.width, vinfo.height), vinfo.container_fps or None
+            status.update(f"{eye} eye: browser preview of the video", p_mid + (p1 - p_mid) * 0.40)
+            prev = make_preview(ei.video, out / "preview.mp4", vinfo, max_width=s.preview_max_width)
+            scale = probe(prev, count_frames=False).width / float(vinfo.width)
+        except Exception as e:  # noqa: BLE001 - the analysis is complete without a preview
+            warnings.append(f"No video preview: {e}")
+    face_df = None
+    fs = FaceSettings.from_dict(sess.face)
+    if fs.enabled:
+        if not (out / "preview.mp4").exists():
+            warnings.append("Facemap stage skipped: it needs the eye video (no preview was made).")
+        elif not facemap_available():
+            warnings.append("Facemap stage skipped: Facemap is not installed in this environment.")
+        else:
+            status.update(f"{eye} eye: Facemap motion SVD" + (" + keypoints" if fs.keypoints else ""),
+                          p_mid + (p1 - p_mid) * 0.45)
+            try:
+                face_res = analyse_face(out / "preview.mp4", video_size[0] if video_size else 0, out / "face", fs,
+                                        len(frames))
+                warnings += face_res["summary"]["notes"]
+                provenance["face"] = f"Facemap {_facemap_version()} motion SVD" + (" + keypoints" if fs.keypoints else "")
+                face_df = face_res["features"]
+            except Exception as e:  # noqa: BLE001
+                warnings.append(f"Facemap stage failed: {e}")
+    # ---- 6. outputs ------------------------------------------------------------
     status.update(f"{eye} eye: plots", p_mid + (p1 - p_mid) * 0.5)
     pdir = out / "plots"
     plots.overview(frames, trials, eye, pdir / "01_overview_centre_diameter.png", threshold["threshold"])
@@ -273,8 +306,10 @@ def analyse_eye(sess: Session, eye: str, stim: StimulusInfo, s: AnalysisSettings
                      "backbone_settings": json.dumps(res.settings, default=str),
                      **{f"provenance.{k}": v for k, v in provenance.items()}}
     export.eye_workbook(out / f"{sess.name}_{eye}_pupil.xlsx", sess.name, eye, frames, lm, trials,
-                        res.trial_summaries, res.stimulus_summaries, st, events, quality, settings_flat)
+                        res.trial_summaries, res.stimulus_summaries, st, events, quality, settings_flat,
+                        face=face_df)
     frames.to_csv(out / "frames.csv.gz", index=False)
+    lm.to_csv(out / "landmarks.csv.gz", index=False)
     trials.to_csv(out / "trials.csv", index=False)
     res.trial_summaries.to_csv(out / "trial_eye_movements.csv", index=False)
     res.stimulus_summaries.to_csv(out / "stimulus_eye_movements.csv", index=False)
@@ -284,9 +319,21 @@ def analyse_eye(sess: Session, eye: str, stim: StimulusInfo, s: AnalysisSettings
     np.savez_compressed(out / "aligned_diameter.npz", rel_s=rel, diameter_px=mat,
                         trial_number=trials.trial_number.to_numpy(),
                         stimulus_id=trials.stimulus_id.astype(str).to_numpy())
+    try:
+        viewer_data.build(out, eye, video_size, scale, fps)
+    except Exception as e:  # noqa: BLE001
+        warnings.append(f"Viewer data not written: {e}")
     result = dict(summary=summary, quality=quality, threshold=threshold, warnings=warnings, provenance=provenance)
     (out / "summary.json").write_text(json.dumps(result, indent=1, default=_json_default))
     return dict(frames=frames, trials=trials, stats=st, **result)
+
+
+def _facemap_version() -> str:
+    try:
+        from importlib.metadata import version
+        return version("facemap")
+    except Exception:  # noqa: BLE001
+        return "?"
 
 
 def _align_without_backbone_timestamps(res, t_axis, stimuli):

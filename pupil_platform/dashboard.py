@@ -25,6 +25,63 @@ P = paths()
 DEFAULTS = AnalysisSettings()
 
 
+def face_settings_editor(folder: Path, sess) -> None:
+    """Facemap stage: switch it on and draw the face regions for motion SVD (writes ``face:`` in session.yaml)."""
+    from pupil_platform.face import FaceSettings, facemap_available
+    with st.expander("Facemap face motion (whisker pad, snout, mouth…)"):
+        if not facemap_available():
+            st.info("Facemap is not installed in this environment. It is included in the `full` Docker image.")
+        fs = FaceSettings.from_dict(sess.face)
+        video = next((e.video for e in sess.eyes.values() if e.video), None)
+        c = st.columns(4)
+        enabled = c[0].checkbox("Run Facemap", value=fs.enabled, key="fm_on")
+        kp = c[1].checkbox("Face keypoints", value=fs.keypoints, key="fm_kp",
+                           help="Facemap's keypoint network (eye corners, nose, whiskers, mouth). "
+                                "Trained on side-view face cameras: check the overlay in the Viewer.")
+        ncomp = c[2].number_input("SVD components kept", 1, 100, fs.svd_components, key="fm_k")
+        sbin = c[3].number_input("Spatial binning", 1, 16, fs.sbin, key="fm_sbin")
+        st.caption("Face regions in original video pixels. Leave empty to use the whole frame.")
+        rois = pd.DataFrame([r.__dict__ for r in fs.rois] or [], columns=["name", "x", "y", "w", "h"])
+        rois = st.data_editor(rois, num_rows="dynamic", key="fm_rois", use_container_width=True,
+                              column_config={"name": st.column_config.TextColumn(required=True)})
+        if video is not None:
+            try:
+                from pupil_platform.video import grab_frame
+                img = grab_frame(video, 0)
+                if img is not None:
+                    import matplotlib.pyplot as plt
+                    fig, ax = plt.subplots(figsize=(6, 6 * img.shape[0] / img.shape[1]))
+                    ax.imshow(img, cmap="gray")
+                    for _, r in rois.dropna().iterrows():
+                        ax.add_patch(plt.Rectangle((r.x, r.y), r.w, r.h, fill=False, lw=2, color="#f47230"))
+                        ax.text(r.x + 4, r.y + 16, str(r["name"]), color="#f47230", fontsize=9)
+                    ax.set_axis_off()
+                    st.pyplot(fig, use_container_width=False)
+                    st.caption(f"Frame 0 of {video.name}: {img.shape[1]} × {img.shape[0]} px")
+            except Exception as e:  # noqa: BLE001
+                st.caption(f"Could not read a frame: {e}")
+        if st.button("Save Facemap settings", key="fm_save"):
+            cfg = yaml.safe_load((folder / "session.yaml").read_text()) if (folder / "session.yaml").exists() else {}
+            cfg = cfg or {"name": folder.name}
+            cfg["face"] = dict(enabled=bool(enabled), keypoints=bool(kp), svd_components=int(ncomp), sbin=int(sbin),
+                               rois=[dict(name=str(r["name"]), x=int(r.x), y=int(r.y), w=int(r.w), h=int(r.h))
+                                     for _, r in rois.dropna().iterrows()])
+            write_session_yaml(folder, cfg)
+            st.success("Saved. Facemap runs with the next analysis of this session.")
+
+
+def viewer_url(session: str | None = None, eye: str | None = None) -> str:
+    from pupil_platform.viewer_server import start_background
+    port = start_background(P["outputs"])
+    host = "localhost"
+    try:
+        host = (st.context.headers.get("Host") or "localhost").split(":")[0]
+    except Exception:  # noqa: BLE001
+        pass
+    q = "&".join(f"{k}={v}" for k, v in (("session", session), ("eye", eye)) if v)
+    return f"http://{host}:{port}/" + (f"?{q}" if q else "")
+
+
 # ------------------------------------------------------------------ helpers --
 def inbox_sessions() -> list[str]:
     return sorted(p.name for p in P["inbox"].iterdir() if p.is_dir() and not p.name.startswith("."))
@@ -83,7 +140,7 @@ try:
 except Exception:  # noqa: BLE001
     st.sidebar.markdown("**Compute:** analysis only (no DeepLabCut in this image)")
 
-tabs = st.tabs(["1 · Intake", "2 · Analysis", "3 · Results", "4 · Statistics", "Sessions"])
+tabs = st.tabs(["1 · Intake", "2 · Analysis", "3 · Results", "4 · Viewer", "5 · Statistics", "Sessions"])
 
 # ------------------------------------------------------------------- intake --
 with tabs[0]:
@@ -198,6 +255,7 @@ with tabs[0]:
                                     "stimulus": stim or None, "eyes": eyes_cfg})
                         write_session_yaml(folder, {k: v for k, v in cfg.items() if v is not None})
                         st.success("Saved.")
+            face_settings_editor(folder, sess)
 
 # ----------------------------------------------------------------- analysis --
 with tabs[1]:
@@ -353,8 +411,29 @@ with tabs[2]:
         st.subheader("Trials")
         st.dataframe(trials, use_container_width=True, height=300)
 
-# --------------------------------------------------------------- statistics --
+# ------------------------------------------------------------------- viewer --
 with tabs[3]:
+    st.header("Viewer: video, landmarks and traces in sync")
+    sel, eye, man = pick_result("view")
+    if eye:
+        vdir = P["outputs"] / sel / eye / "viewer"
+        if not (vdir / "meta.json").exists():
+            st.info("This session was analysed before the viewer existed.")
+            if st.button("Build the viewer for this session (makes the video preview)", type="primary"):
+                from pupil_platform.viewer_tools import rebuild
+                with st.spinner("Writing the video preview and viewer data…"):
+                    for line in rebuild(P["inbox"], P["outputs"], sel):
+                        st.write(line)
+                st.rerun()
+        else:
+            url = viewer_url(sel, eye)
+            st.caption(f"Space plays, arrow keys step a frame, click a trace to jump. "
+                       f"[Open the viewer in its own tab]({url}).")
+            import streamlit.components.v1 as components
+            components.iframe(url, height=980, scrolling=True)
+
+# --------------------------------------------------------------- statistics --
+with tabs[4]:
     st.header("Statistics")
     sel, eye, man = pick_result("stats")
     if eye:
@@ -376,7 +455,7 @@ with tabs[3]:
                    "p-values describe this session only.")
 
 # ----------------------------------------------------------------- sessions --
-with tabs[4]:
+with tabs[5]:
     st.header("Sessions")
     from pupil_platform.store import list_sessions, reindex
     if st.button("Rebuild index from output folders"):

@@ -1,7 +1,8 @@
 # Pupil platform image.
 #   target "full" (default): analysis + dashboard + DeepLabCut (TensorFlow engine) for inference.
 #                            Runs on CPU; uses an NVIDIA GPU when started with docker-compose.gpu.yml.
-#   target "lite":           analysis + dashboard only (needs landmark files, no DeepLabCut). Much smaller.
+#                            Includes Facemap (face motion SVD / keypoints).
+#   target "lite":           analysis + dashboard + viewer only (needs landmark files, no DeepLabCut, no Facemap).
 ARG BASE_IMAGE=python:3.12-slim
 
 FROM ${BASE_IMAGE} AS base
@@ -29,9 +30,13 @@ ARG TF_SPEC="tensorflow[and-cuda]==2.17.1"
 RUN pip install --index-url ${TORCH_INDEX} torch torchvision \
  && pip install "${TF_SPEC}" "tf-keras==2.17.0" tf-slim "deeplabcut[tf]==3.0.3" "numpy<2" \
       "protobuf>=4.25,<5" "streamlit>=1.40,<1.53" "pyarrow>=15,<21" \
+ && pip install "facemap==1.0.8" "numpy<2" \
  && pip uninstall -y opencv-python \
- && pip install --force-reinstall --no-deps "opencv-python-headless>=4.10,<4.12" \
+ && pip install --force-reinstall --no-deps "opencv-python-headless==4.9.0.80" \
  && python -c "import deeplabcut.pose_estimation_tensorflow.core.predict, tensorflow as tf; print('TF', tf.__version__)"
+# Facemap (GPL-3.0) for face motion SVD + face keypoints. Importing facemap.pose downloads its
+# keypoint-network weights (osf.io) once; do it at build time so containers work offline.
+RUN python -c "import facemap.process; from facemap.pose import model_loader; print('Facemap ready')"
 
 FROM base AS lite
 COPY pyproject.toml README.md ./
@@ -39,7 +44,7 @@ COPY pupil_platform ./pupil_platform
 COPY tests ./tests
 COPY .streamlit ./.streamlit
 RUN pip install --no-deps . && mkdir -p /data/inbox /data/outputs /data/models
-EXPOSE 8501
+EXPOSE 8501 8502
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health')"
 CMD ["pupil-platform", "dashboard"]
 
@@ -49,6 +54,6 @@ COPY pupil_platform ./pupil_platform
 COPY tests ./tests
 COPY .streamlit ./.streamlit
 RUN pip install --no-deps . && mkdir -p /data/inbox /data/outputs /data/models
-EXPOSE 8501
+EXPOSE 8501 8502
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health')"
 CMD ["pupil-platform", "dashboard"]

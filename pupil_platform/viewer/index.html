@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pupil platform · viewer</title>
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #ffffff; --panel: #f6f7f9; --ink: #1d2430; --ink2: #5b6575; --grid: #e6e9ee; --line: #d3d8df;
+    --stim: rgba(37,125,224,0.10); --blink: rgba(91,101,117,0.18); --cursor: #1d2430; --eye: #257de0;
+    --lid: #f47230; --other: #8a94a3; --fast: #1d2430;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+  header { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header select, header button, header label { font: inherit; }
+  select, button { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 4px 8px; color: var(--ink); }
+  button { cursor: pointer; } button:hover { background: var(--panel); }
+  button.primary { background: var(--ink); color: #fff; border-color: var(--ink); min-width: 64px; }
+  .grow { flex: 1; }
+  main { display: grid; grid-template-columns: minmax(320px, 46%) 1fr; gap: 12px; padding: 12px; }
+  #left { display: flex; flex-direction: column; gap: 8px; }
+  #stage { position: relative; background: #0d1117; border-radius: 8px; overflow: hidden; }
+  #stage video, #stage canvas { display: block; width: 100%; height: auto; }
+  #stage canvas { position: absolute; left: 0; top: 0; height: 100%; pointer-events: none; }
+  #novideo { color: #c9d1d9; padding: 8px 10px; font-size: 12px; position: absolute; left: 0; top: 0; }
+  #readout { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .tile { background: var(--panel); border-radius: 8px; padding: 6px 8px; }
+  .tile .k { color: var(--ink2); font-size: 11px; } .tile .v { font-size: 16px; font-variant-numeric: tabular-nums; }
+  #toggles { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--ink2); }
+  #right { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  #overview { width: 100%; height: 46px; display: block; cursor: pointer; }
+  #traces { display: flex; flex-direction: column; gap: 2px; }
+  .trace { position: relative; }
+  .trace canvas { width: 100%; height: 86px; display: block; cursor: crosshair; }
+  .trace .name { position: absolute; left: 6px; top: 2px; font-size: 11px; color: var(--ink2); background: rgba(255,255,255,0.85); padding: 0 4px; border-radius: 3px; pointer-events: none; }
+  .trace .val { position: absolute; right: 6px; top: 2px; font-size: 11px; font-variant-numeric: tabular-nums; background: rgba(255,255,255,0.85); padding: 0 4px; border-radius: 3px; pointer-events: none; }
+  #picker { display: flex; flex-wrap: wrap; gap: 2px 12px; color: var(--ink2); padding: 4px 0; }
+  #picker label, #toggles label { white-space: nowrap; }
+  .legend { display: flex; gap: 12px; color: var(--ink2); font-size: 11px; align-items: center; flex-wrap: wrap; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  #tip { position: fixed; pointer-events: none; background: var(--ink); color: #fff; padding: 3px 6px; border-radius: 4px; font-size: 11px; display: none; z-index: 5; font-variant-numeric: tabular-nums; }
+  .kbd { color: var(--ink2); font-size: 11px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <strong>Viewer</strong>
+  <select id="session" aria-label="Session"></select>
+  <select id="eye" aria-label="Eye"></select>
+  <button id="play" class="primary" title="Space">Play</button>
+  <button id="prevTrial" title="Previous trial">◀ trial</button>
+  <button id="nextTrial" title="Next trial">trial ▶</button>
+  <button id="prevEvent" title="Previous blink or fast movement">◀ event</button>
+  <button id="nextEvent" title="Next blink or fast movement">event ▶</button>
+  <label>Speed <select id="speed"><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option><option>4</option></select></label>
+  <label>Window <select id="win"><option value="5">5 s</option><option value="10">10 s</option><option value="30" selected>30 s</option><option value="60">60 s</option><option value="120">2 min</option><option value="0">all</option></select></label>
+  <span class="grow"></span>
+  <span class="kbd">Space play · ←/→ frame · Shift+←/→ 1 s · click a trace to jump</span>
+</header>
+<main>
+  <section id="left">
+    <div id="stage"><video id="video" muted playsinline preload="auto"></video><canvas id="overlay"></canvas><div id="novideo" hidden>No video preview for this eye: landmarks are drawn on a blank frame.</div></div>
+    <div id="readout"></div>
+    <div id="toggles"></div>
+    <div class="legend" id="lmLegend"></div>
+  </section>
+  <section id="right">
+    <canvas id="overview" aria-label="Whole-session overview"></canvas>
+    <div class="legend"><span><span class="sw" style="background:var(--stim);border:1px solid #9cc2ef"></span>stimulus</span><span><span class="sw" style="background:var(--blink)"></span>blink</span><span><span class="sw" style="background:var(--fast);height:2px;width:10px"></span>fast movement</span></div>
+    <div id="traces"></div>
+    <div id="picker"></div>
+  </section>
+</main>
+<div id="tip"></div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const EYE_COLOR = { left: "#257de0", right: "#f47230" };
+const LID_COLOR = { left: "#f47230", right: "#257de0" };
+const DEFAULT_TRACES = ["trial_diameter_px", "X_Position", "Y_Position", "resultant_v_sg"];
+const S = { meta: null, col: {}, n: 0, frame: 0, playing: false, timer: null, base: "", traces: [], lmShow: { pupil: true, eyelid: true, other: true, face: true, centre: true } };
+const video = $("video"), overlay = $("overlay"), octx = overlay.getContext("2d");
+
+const params = new URLSearchParams(location.search);
+
+async function init() {
+  const list = await (await fetch("api/sessions", { cache: "no-store" })).json();
+  const sSel = $("session");
+  sSel.innerHTML = list.map((s) => `<option>${s.session}</option>`).join("") || "<option disabled>No analysed sessions yet</option>";
+  const want = params.get("session");
+  if (want && list.some((s) => s.session === want)) sSel.value = want;
+  sSel.onchange = () => fillEyes(list);
+  $("eye").onchange = () => load(sSel.value, $("eye").value);
+  fillEyes(list, params.get("eye"));
+}
+function fillEyes(list, want) {
+  const s = list.find((x) => x.session === $("session").value);
+  if (!s) return;
+  $("eye").innerHTML = s.eyes.map((e) => `<option>${e}</option>`).join("");
+  if (want && s.eyes.includes(want)) $("eye").value = want;
+  load(s.session, $("eye").value);
+}
+
+async function load(session, eye) {
+  stop();
+  S.base = `data/${encodeURIComponent(session)}/${eye}/`;
+  const meta = await (await fetch(S.base + "viewer/meta.json", { cache: "no-store" })).json();
+  const buf = await (await fetch(S.base + "viewer/data.bin", { cache: "no-store" })).arrayBuffer();
+  const all = new Float32Array(buf);
+  S.meta = meta; S.n = meta.frames; S.col = {};
+  meta.columns.forEach((c, i) => { S.col[c] = all.subarray(i * S.n, (i + 1) * S.n); });
+  document.documentElement.style.setProperty("--eye", EYE_COLOR[eye] || "#257de0");
+  document.documentElement.style.setProperty("--lid", LID_COLOR[eye] || "#f47230");
+  S.eyeColor = EYE_COLOR[eye] || "#257de0";
+  S.lidColor = LID_COLOR[eye] || "#f47230";
+  S.t = S.col.t_s;
+  S.events = meta.events.filter((e) => e.kind !== "kind");
+  S.blinks = S.events.filter((e) => e.kind.startsWith("blink"));
+  S.fast = S.events.filter((e) => e.kind === "fast_movement_candidate");
+  // video
+  if (meta.has_video) {
+    $("novideo").hidden = true; video.hidden = false;
+    video.src = S.base + "preview.mp4";
+    await new Promise((r) => { video.onloadedmetadata = r; video.onerror = r; });
+  } else {
+    video.removeAttribute("src"); video.load(); video.hidden = true; $("novideo").hidden = false;
+  }
+  sizeOverlay();
+  buildPicker(); buildToggles(); buildReadout();
+  setFrame(0, true);
+}
+
+function sizeOverlay() {
+  const m = S.meta;
+  const w = m.video_width || 640, h = m.video_height || 480;
+  overlay.width = w; overlay.height = h;
+  if (video.hidden) { overlay.style.position = "static"; overlay.style.height = "auto"; overlay.style.background = "#0d1117"; overlay.style.aspectRatio = `${w}/${h}`; }
+  else { overlay.style.position = "absolute"; overlay.style.height = "100%"; overlay.style.background = "transparent"; }
+}
+
+// ---------------------------------------------------------------- picker / toggles
+function buildPicker() {
+  const m = S.meta;
+  const avail = Object.keys(m.labels);
+  S.traces = DEFAULT_TRACES.filter((c) => avail.includes(c));
+  const faceMotion = m.face_columns.filter((c) => c.startsWith("motion_"));
+  S.traces.push(...faceMotion.slice(0, 3));
+  const svd1 = m.face_columns.find((c) => c.startsWith("motsvd_") && c.endsWith("_1"));
+  if (svd1) S.traces.push(svd1);
+  $("picker").innerHTML = avail.map((c) => `<label><input type="checkbox" data-c="${c}" ${S.traces.includes(c) ? "checked" : ""}> ${m.labels[c]}</label>`).join("");
+  $("picker").querySelectorAll("input").forEach((el) => el.onchange = () => {
+    S.traces = [...$("picker").querySelectorAll("input:checked")].map((x) => x.dataset.c); buildTraces(); draw();
+  });
+  buildTraces();
+}
+function buildTraces() {
+  $("traces").innerHTML = S.traces.map((c) => `<div class="trace"><canvas data-c="${c}"></canvas><span class="name">${S.meta.labels[c]}</span><span class="val" data-v="${c}"></span></div>`).join("");
+  $("traces").querySelectorAll("canvas").forEach(attachTraceEvents);
+}
+function buildToggles() {
+  const groups = [...new Set(S.meta.bodyparts.map((b) => b.group))];
+  const opts = groups.map((g) => [g, g === "pupil" ? "Pupil points" : g === "eyelid" ? "Eyelid points" : "Other points"]);
+  opts.push(["centre", "Pupil centre"]);
+  if (S.meta.face_keypoints.length) opts.push(["face", "Facemap keypoints"]);
+  $("toggles").innerHTML = opts.map(([k, l]) => `<label><input type="checkbox" data-k="${k}" ${S.lmShow[k] !== false ? "checked" : ""}> ${l}</label>`).join("");
+  $("toggles").querySelectorAll("input").forEach((el) => el.onchange = () => { S.lmShow[el.dataset.k] = el.checked; drawOverlay(); });
+  const sw = (c, l, hollow) => `<span><span class="sw" style="${hollow ? `border:2px solid ${c};background:transparent` : `background:${c}`}"></span>${l}</span>`;
+  $("lmLegend").innerHTML = sw(S.eyeColor, "pupil") + sw(S.lidColor, "eyelid") + sw("#8a94a3", "other") + sw("#5b6575", "hollow = likelihood < 0.6", true) + (S.meta.face_keypoints.length ? sw("#e4e7eb", "Facemap") : "");
+}
+function buildReadout() {
+  const tiles = [["frame", "Frame"], ["time", "Time (s)"], ["trial", "Trial · stimulus"], ["trial_diameter_px", "Diameter (px)"], ["X_Position", "Centre X (px)"], ["Y_Position", "Centre Y (px)"]];
+  $("readout").innerHTML = tiles.map(([k, l]) => `<div class="tile"><div class="k">${l}</div><div class="v" data-r="${k}">–</div></div>`).join("");
+}
+
+// ---------------------------------------------------------------- time / frame
+function fps() { return S.meta.container_fps || S.meta.camera_rate_hz || 30; }
+function frameAtTime(ts) { // eyeTimes seconds -> frame (binary search)
+  const t = S.t; let lo = 0, hi = S.n - 1;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (t[mid] < ts) lo = mid + 1; else hi = mid; }
+  if (lo > 0 && Math.abs(t[lo - 1] - ts) < Math.abs(t[lo] - ts)) lo--;
+  return lo;
+}
+function setFrame(f, seekVideo) {
+  f = Math.max(0, Math.min(S.n - 1, Math.round(f)));
+  S.frame = f;
+  if (seekVideo && !video.hidden && video.readyState >= 1) video.currentTime = (f + 0.5) / fps();
+  draw();
+}
+function onVideoFrame(_now, md) {
+  if (S.playing) setFrame(Math.floor(md.mediaTime * fps() + 1e-3), false);
+  if (S.playing && "requestVideoFrameCallback" in video) video.requestVideoFrameCallback(onVideoFrame);
+}
+function play() {
+  S.playing = true; $("play").textContent = "Pause";
+  const rate = parseFloat($("speed").value);
+  if (!video.hidden) {
+    video.playbackRate = rate;
+    video.play();
+    if ("requestVideoFrameCallback" in video) video.requestVideoFrameCallback(onVideoFrame);
+    else { const tick = () => { if (!S.playing) return; setFrame(Math.floor(video.currentTime * fps()), false); requestAnimationFrame(tick); }; tick(); }
+  } else {
+    let last = performance.now();
+    const tick = (now) => { if (!S.playing) return; const df = (now - last) / 1000 * fps() * rate; if (df >= 1) { setFrame(S.frame + Math.floor(df), false); last = now; } if (S.frame >= S.n - 1) stop(); else requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  }
+}
+function stop() { S.playing = false; $("play").textContent = "Play"; if (!video.paused) video.pause(); }
+video.addEventListener("seeked", () => { if (!S.playing) drawOverlay(); });
+video.addEventListener("ended", stop);
+$("play").onclick = () => (S.playing ? stop() : play());
+$("speed").onchange = () => { if (S.playing) { video.playbackRate = parseFloat($("speed").value); } };
+$("win").onchange = () => draw();
+function jumpTrial(dir) {
+  const t = S.t[S.frame]; const tr = S.meta.trials;
+  const cand = dir > 0 ? tr.find((x) => x.onset > t + 0.05) : [...tr].reverse().find((x) => x.onset < t - 0.05);
+  if (cand) { stop(); let f = frameAtTime(cand.onset); if (S.t[f] < cand.onset && f < S.n - 1) f++; setFrame(f, true); }
+}
+function jumpEvent(dir) {
+  const ev = S.events;
+  const cand = dir > 0 ? ev.find((e) => e.f0 > S.frame) : [...ev].reverse().find((e) => e.f0 < S.frame);
+  if (cand) { stop(); setFrame(cand.f0, true); }
+}
+$("prevTrial").onclick = () => jumpTrial(-1); $("nextTrial").onclick = () => jumpTrial(1);
+$("prevEvent").onclick = () => jumpEvent(-1); $("nextEvent").onclick = () => jumpEvent(1);
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "SELECT" || !S.meta) return;
+  if (e.code === "Space") { e.preventDefault(); S.playing ? stop() : play(); }
+  else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+    e.preventDefault(); stop();
+    const step = e.shiftKey ? Math.round(fps()) : 1;
+    setFrame(S.frame + (e.key === "ArrowRight" ? step : -step), true);
+  }
+});
+
+// ---------------------------------------------------------------- drawing
+function draw() { if (!S.meta) return; drawOverlay(); drawReadout(); drawOverview(); drawTraces(); }
+
+function drawOverlay() {
+  const m = S.meta, f = S.frame, ctx = octx;
+  ctx.clearRect(0, 0, overlay.width, overlay.height);
+  const r = Math.max(3, overlay.width / 160);
+  const dot = (x, y, color, ok) => {
+    if (!isFinite(x) || !isFinite(y)) return;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI);
+    if (ok) { ctx.fillStyle = color; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "#0d1117"; ctx.stroke(); }
+    else { ctx.lineWidth = 2; ctx.strokeStyle = color; ctx.stroke(); }
+  };
+  for (const bp of m.bodyparts) {
+    if (S.lmShow[bp.group] === false) continue;
+    const x = S.col[`lm_${bp.name}_x`][f], y = S.col[`lm_${bp.name}_y`][f], p = S.col[`lm_${bp.name}_likelihood`][f];
+    const c = bp.group === "pupil" ? S.eyeColor : bp.group === "eyelid" ? S.lidColor : "#8a94a3";
+    dot(x, y, c, p >= 0.6);
+  }
+  if (S.lmShow.face !== false) {
+    for (const k of m.face_keypoints) dot(S.col[`kp_${k}_x`][f], S.col[`kp_${k}_y`][f], "#e4e7eb", S.col[`kp_${k}_likelihood`][f] >= 0.6);
+  }
+  if (S.lmShow.centre !== false && S.col.X_Position) {
+    const x = S.col.X_Position[f], y = S.col.Y_Position[f];
+    if (isFinite(x) && isFinite(y)) {
+      ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(x - 2.5 * r, y); ctx.lineTo(x + 2.5 * r, y); ctx.moveTo(x, y - 2.5 * r); ctx.lineTo(x, y + 2.5 * r); ctx.stroke();
+      const d = S.col.trial_diameter_px ? S.col.trial_diameter_px[f] : NaN;
+      if (isFinite(d)) { ctx.beginPath(); ctx.arc(x, y, d / 2, 0, 2 * Math.PI); ctx.setLineDash([4, 3]); ctx.stroke(); ctx.setLineDash([]); }
+    }
+  }
+  if (S.col.blink_lab && S.col.blink_lab[f] > 0) {
+    ctx.fillStyle = "rgba(13,17,23,0.7)"; ctx.fillRect(8, 8, 70, 22);
+    ctx.fillStyle = "#fff"; ctx.font = `${Math.max(12, overlay.width / 60)}px system-ui`; ctx.fillText("blink", 16, 24);
+  }
+}
+
+function fmt(v, d = 2) { return isFinite(v) ? v.toFixed(d) : "–"; }
+function currentTrial(t) { return S.meta.trials.find((x) => t >= x.onset && t <= x.offset); }
+function drawReadout() {
+  const f = S.frame, t = S.t[f];
+  const set = (k, v) => { const el = document.querySelector(`[data-r="${k}"]`); if (el) el.textContent = v; };
+  set("frame", `${f.toLocaleString()} / ${(S.n - 1).toLocaleString()}`);
+  set("time", fmt(t, 3));
+  const tr = currentTrial(t); set("trial", tr ? `${tr.n} · ${tr.id}` : "between trials");
+  for (const k of ["trial_diameter_px", "X_Position", "Y_Position"]) set(k, S.col[k] ? fmt(S.col[k][f], 1) : "–");
+}
+
+function window_() { // [t0, t1] seconds on the eyeTimes clock
+  const w = parseFloat($("win").value), t = S.t[S.frame], T0 = S.t[0], T1 = S.t[S.n - 1];
+  if (!w) return [T0, T1];
+  let a = t - w / 2, b = t + w / 2;
+  if (a < T0) { b += T0 - a; a = T0; } if (b > T1) { a -= b - T1; b = T1; }
+  return [Math.max(T0, a), b];
+}
+function prepCanvas(cv) {
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+  return [ctx, w, h];
+}
+function shadeIntervals(ctx, x, h, t0, t1) {
+  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--stim");
+  for (const tr of S.meta.trials) { if (tr.offset < t0 || tr.onset > t1) continue; ctx.fillRect(x(tr.onset), 0, Math.max(1, x(tr.offset) - x(tr.onset)), h); }
+  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--blink");
+  for (const b of S.blinks) { const a = S.t[b.f0], e = S.t[Math.min(S.n - 1, b.f1)]; if (e < t0 || a > t1) continue; ctx.fillRect(x(a), 0, Math.max(1, x(e) - x(a)), h); }
+}
+// min/max per pixel column for long spans; plain polyline for short ones
+function plotSeries(ctx, y, t0, t1, w, h, pad, color, lo, hi) {
+  const t = S.t, i0 = Math.max(0, frameAtTime(t0) - 1), i1 = Math.min(S.n - 1, frameAtTime(t1) + 1);
+  const X = (ts) => (ts - t0) / (t1 - t0) * w, Y = (v) => pad + (1 - (v - lo) / (hi - lo || 1)) * (h - 2 * pad);
+  ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.beginPath();
+  const n = i1 - i0;
+  if (n > 2 * w) {
+    const step = n / w;
+    for (let px = 0; px < w; px++) {
+      let mn = Infinity, mx = -Infinity;
+      for (let i = Math.floor(i0 + px * step); i < Math.min(i1, Math.floor(i0 + (px + 1) * step)); i++) { const v = y[i]; if (v < mn) mn = v; if (v > mx) mx = v; }
+      if (mn !== Infinity) { ctx.moveTo(px + 0.5, Y(mx)); ctx.lineTo(px + 0.5, Y(mn) + 0.5); }
+    }
+  } else {
+    let pen = false;
+    for (let i = i0; i <= i1; i++) { const v = y[i]; if (!isFinite(v)) { pen = false; continue; } const px = X(t[i]), py = Y(v); if (pen) ctx.lineTo(px, py); else { ctx.moveTo(px, py); pen = true; } }
+  }
+  ctx.stroke();
+  return [X, Y];
+}
+function range(y, i0, i1) {
+  const vals = []; const step = Math.max(1, Math.floor((i1 - i0) / 4000));
+  for (let i = i0; i <= i1; i += step) if (isFinite(y[i])) vals.push(y[i]);
+  if (!vals.length) return [0, 1];
+  vals.sort((a, b) => a - b);
+  let lo = vals[Math.floor(vals.length * 0.005)], hi = vals[Math.ceil(vals.length * 0.995) - 1];
+  if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
+  const m = (hi - lo) * 0.08; return [lo - m, hi + m];
+}
+function drawTraces() {
+  const [t0, t1] = window_(), tc = S.t[S.frame];
+  const i0 = frameAtTime(t0), i1 = frameAtTime(t1);
+  document.querySelectorAll(".trace canvas").forEach((cv) => {
+    const c = cv.dataset.c, y = S.col[c]; if (!y) return;
+    const [ctx, w, h] = prepCanvas(cv);
+    const X = (ts) => (ts - t0) / (t1 - t0) * w;
+    shadeIntervals(ctx, X, h, t0, t1);
+    ctx.strokeStyle = "#e6e9ee"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, h - 0.5); ctx.lineTo(w, h - 0.5); ctx.stroke();
+    if (c === "resultant_v_sg" && S.col.fast_movement_candidate) { // fast-movement ticks
+      ctx.fillStyle = "#1d2430";
+      for (const e of S.fast) { const ts = S.t[e.f0]; if (ts < t0 || ts > t1) continue; ctx.fillRect(X(ts) - 0.5, h - 6, 1.5, 6); }
+    }
+    const color = c.startsWith("motion_") || c.startsWith("motsvd_") ? "#5b6575" : S.eyeColor;
+    const [lo, hi] = range(y, i0, i1);
+    plotSeries(ctx, y, t0, t1, w, h, 6, color, lo, hi);
+    // axis labels (min / max of view) in text ink
+    ctx.fillStyle = "#5b6575"; ctx.font = "10px system-ui"; ctx.textAlign = "right";
+    ctx.fillText(fmt(hi, Math.abs(hi) < 10 ? 2 : 0), w - 4, 32); ctx.fillText(fmt(lo, Math.abs(lo) < 10 ? 2 : 0), w - 4, h - 8);
+    // cursor
+    const cx = X(tc); ctx.strokeStyle = "#1d2430"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(cx, 0); ctx.lineTo(cx, h); ctx.stroke();
+    const v = y[S.frame]; const el = document.querySelector(`[data-v="${c}"]`); if (el) el.textContent = fmt(v, Math.abs(v) < 10 ? 2 : 1);
+    cv._x = { t0, t1, w };
+  });
+  // time axis under the last trace
+  const last = document.querySelector(".trace:last-child canvas");
+  if (last) { const ctx = last.getContext("2d"), w = last.clientWidth, h = last.clientHeight; ctx.fillStyle = "#5b6575"; ctx.font = "10px system-ui"; ctx.textAlign = "left"; ctx.fillText(`${t0.toFixed(1)} s`, 4, h - 8); ctx.textAlign = "center"; ctx.fillText(`${tc.toFixed(2)} s`, (tc - t0) / (t1 - t0) * w, h - 22); }
+}
+function drawOverview() {
+  const cv = $("overview"), [ctx, w, h] = prepCanvas(cv), T0 = S.t[0], T1 = S.t[S.n - 1];
+  const X = (ts) => (ts - T0) / (T1 - T0) * w;
+  ctx.fillStyle = "#f6f7f9"; ctx.fillRect(0, 0, w, h);
+  shadeIntervals(ctx, X, h, T0, T1);
+  const y = S.col.trial_diameter_px || S.col.X_Position;
+  if (y) { const [lo, hi] = range(y, 0, S.n - 1); plotSeries(ctx, y, T0, T1, w, h, 4, S.eyeColor, lo, hi); }
+  const [a, b] = window_();
+  ctx.strokeStyle = "#1d2430"; ctx.lineWidth = 1.5; ctx.strokeRect(X(a) + 0.5, 1, Math.max(2, X(b) - X(a)), h - 2);
+  cv._x = { t0: T0, t1: T1, w };
+}
+
+// ---------------------------------------------------------------- interaction
+const tip = $("tip");
+function attachTraceEvents(cv) {
+  const tAt = (ev) => { const r = cv.getBoundingClientRect(), g = cv._x; return g.t0 + (ev.clientX - r.left) / r.width * (g.t1 - g.t0); };
+  let drag = false;
+  cv.addEventListener("pointerdown", (ev) => { drag = true; cv.setPointerCapture(ev.pointerId); stop(); setFrame(frameAtTime(tAt(ev)), true); });
+  cv.addEventListener("pointermove", (ev) => {
+    if (!cv._x) return;
+    const f = frameAtTime(tAt(ev)), v = S.col[cv.dataset.c][f];
+    tip.style.display = "block"; tip.style.left = `${ev.clientX + 12}px`; tip.style.top = `${ev.clientY - 28}px`;
+    tip.textContent = `${S.t[f].toFixed(3)} s · frame ${f} · ${fmt(v, Math.abs(v) < 10 ? 3 : 1)}`;
+    if (drag) setFrame(f, true);
+  });
+  cv.addEventListener("pointerup", () => { drag = false; });
+  cv.addEventListener("pointerleave", () => { tip.style.display = "none"; });
+  cv.addEventListener("wheel", (ev) => {
+    ev.preventDefault();
+    const opts = [...$("win").options].map((o) => o.value), i = opts.indexOf($("win").value);
+    const j = Math.max(0, Math.min(opts.length - 1, i + (ev.deltaY > 0 ? 1 : -1)));
+    $("win").value = opts[j]; draw();
+  }, { passive: false });
+}
+$("overview").addEventListener("pointerdown", (ev) => {
+  const cv = $("overview"), r = cv.getBoundingClientRect(), g = cv._x; if (!g) return;
+  stop(); setFrame(frameAtTime(g.t0 + (ev.clientX - r.left) / r.width * (g.t1 - g.t0)), true);
+});
+window.addEventListener("resize", () => draw());
+init();
+</script>
+</body>
+</html>
