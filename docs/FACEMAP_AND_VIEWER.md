@@ -52,6 +52,21 @@ Intake tab for every animal: they move with head-plate position.
 * Facemap 1.0.8 bug worked around here: `Pose(bbox=[])` shares its default list between
   instances, so a second video reused the first one's box. The platform always passes a fresh box.
 
+### Full sessions (laptop RTX 4060, WSL, 2026-12-21)
+
+| Session | Frames | DeepLabCut (GPU) | Preview | Facemap motion SVD | Confident pupil |
+|---|---|---|---|---|---|
+| Claudius 2026-10-19 (30 Hz) | 71,269 | 16.6 min | 10.1 min | 19.0 min | 99.97 % |
+| Caligula 2026-08-26 (60 Hz) | 92,654 | 22 min | 8 min | 17.2 min | 99.67 % |
+| Tiberius 2026-07-10 (tracking only) | 307,212 | 85 min (USB drive) | 32.9 min | 48.2 min | 95.8 % |
+
+* Keypoints on the 9,000-frame Claudius clip: 13.6 fps on CPU in batches of 8 (11 min alone).
+  Facemap 1.0.8's `predict_landmarks` returns `(predictions, metadata)`; earlier code took it as
+  an array, so keypoints were always skipped. Fixed.
+* Memory: the motion SVD peaked at ~4–5 GB on 300k frames. Running it at the same time as a
+  DeepLabCut job ran WSL (8 GB) out of memory; run sessions one at a time on 8 GB machines.
+* Facemap's `_proc.npy` keeps 100 motion-SVD components (`proc_components`), not 500.
+
 Per eye, in `outputs/<session>/<eye>/`:
 
 * `face/face_features.csv.gz`: `motion_<region>`, `motsvd_<region>_<k>` and (if on)

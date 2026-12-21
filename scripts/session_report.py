@@ -116,7 +116,10 @@ def main() -> None:
     df = pd.DataFrame(rows)
     (a.outputs / "_reports").mkdir(exist_ok=True)
     df.to_csv(a.outputs / "_reports" / "sessions.csv", index=False)
-    print(df.T.to_markdown() if hasattr(df, "to_markdown") else df.T.to_string())
+    try:
+        print(df.T.to_markdown())
+    except ImportError:  # tabulate not installed
+        print(df.T.to_string())
 
 
 if __name__ == "__main__":

@@ -433,7 +433,21 @@ def _zip_outputs(out: Path) -> Path:
     final = out / f"{out.name}_results.zip"
     if final.exists():
         final.unlink()
-    tmp = out.parent / f".{out.name}_results"
-    archive = shutil.make_archive(str(tmp), "zip", root_dir=out.parent, base_dir=out.name)
-    shutil.move(archive, final)
+    import zipfile
+    tmp = out.parent / f".{out.name}_results.zip"
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zf:
+        for f in sorted(out.rglob("*")):
+            if f.is_file() and not _zip_skip(f.relative_to(out)) and not (
+                    f.name == "landmarks.csv.gz" and (f.parent / "landmarks.csv").exists()):
+                zf.write(f, Path(out.name) / f.relative_to(out))
+    shutil.move(str(tmp), final)
     return final
+
+
+def _zip_skip(rel: Path) -> bool:
+    """Leave out of the results zip what is large and rebuildable: the browser preview and viewer
+    data (``build-viewer``), Facemap's _proc.npy, DeepLabCut chunks and the gzipped copy of landmarks.csv.
+    On a 307k-frame session these made the zip 1 GB instead of ~0.3 GB."""
+    parts = rel.parts
+    return (rel.name in ("preview.mp4", "preview.part.mp4") or rel.name.endswith("_proc.npy")
+            or rel.name.endswith("_results.zip") or "viewer" in parts[:-1] or "dlc_chunks" in parts[:-1])
